@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Barcode Alarm</string>
+    <string name="alarm_channel_name">Barcode Alarm Ringing</string>
+    <string name="alarm_channel_description">Full-screen urgent notifications when your barcode alarm triggers.</string>
+</resources>
