@@ -45,7 +45,10 @@ class AlarmService : Service() {
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private var audioFocusRequest: AudioFocusRequest? = null
+    // Stored as Any? so Android 7.1.1 (API 25) never eagerly resolves API 26 AudioFocusRequest.
+    private var audioFocusRequest: Any? = null
+    private val legacyAudioFocusListener =
+        AudioManager.OnAudioFocusChangeListener { /* Keep ringing regardless of focus changes */ }
     private var isTestAlarm: Boolean = false
 
     private lateinit var audioManager: AudioManager
@@ -98,7 +101,7 @@ class AlarmService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        val notificationBuilder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_alarm_launcher)
             .setContentTitle(if (isTestAlarm) "Test Alarm Ringing" else "Wake Up!")
             .setContentText("Scan your saved barcode to stop the alarm.")
@@ -109,7 +112,14 @@ class AlarmService : Service() {
             .setAutoCancel(false)
             .setContentIntent(fullScreenPendingIntent)
             .setFullScreenIntent(fullScreenPendingIntent, true)
-            .build()
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            // On Android 7.x there are no NotificationChannels, so silence the notification itself
+            // because MediaPlayer and Vibrator drive the looping alarm directly.
+            notificationBuilder.setSound(null).setVibrate(null)
+        }
+
+        val notification: Notification = notificationBuilder.build()
 
         val foregroundServiceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
@@ -164,14 +174,22 @@ class AlarmService : Service() {
     }
 
     private fun requestAlarmAudioFocus() {
-        val attributes = alarmAudioAttributes()
-        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
-            .setAudioAttributes(attributes)
-            .setAcceptsDelayedFocusGain(false)
-            .setOnAudioFocusChangeListener { /* Keep ringing regardless of focus changes */ }
-            .build()
-        audioFocusRequest = request
-        audioManager.requestAudioFocus(request)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                .setAudioAttributes(alarmAudioAttributes())
+                .setAcceptsDelayedFocusGain(false)
+                .setOnAudioFocusChangeListener(legacyAudioFocusListener)
+                .build()
+            audioFocusRequest = request
+            audioManager.requestAudioFocus(request)
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.requestAudioFocus(
+                legacyAudioFocusListener,
+                AudioManager.STREAM_ALARM,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE
+            )
+        }
     }
 
     private fun startLoopingAlarmSound() {
@@ -233,13 +251,17 @@ class AlarmService : Service() {
 
         // Strong repeating pattern: wait 0ms, buzz 800ms, pause 350ms, buzz 800ms, pause 500ms
         val pattern = longArrayOf(0L, 800L, 350L, 800L, 500L)
-        val effect = VibrationEffect.createWaveform(pattern, 0)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val effect = VibrationEffect.createWaveform(pattern, 0)
             val vibrationAttributes = VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM)
             deviceVibrator.vibrate(effect, vibrationAttributes)
-        } else {
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val effect = VibrationEffect.createWaveform(pattern, 0)
             @Suppress("DEPRECATION")
             deviceVibrator.vibrate(effect, alarmAudioAttributes())
+        } else {
+            @Suppress("DEPRECATION")
+            deviceVibrator.vibrate(pattern, 0, alarmAudioAttributes())
         }
     }
 
@@ -281,7 +303,14 @@ class AlarmService : Service() {
         vibrator?.cancel()
         vibrator = null
 
-        audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            (audioFocusRequest as? AudioFocusRequest)?.let {
+                audioManager.abandonAudioFocusRequest(it)
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.abandonAudioFocus(legacyAudioFocusListener)
+        }
         audioFocusRequest = null
 
         restoreAlarmVolume()
@@ -293,20 +322,22 @@ class AlarmService : Service() {
     }
 
     private fun createNotificationChannel() {
-        val manager = getSystemService(NotificationManager::class.java)
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            getString(R.string.alarm_channel_name),
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = getString(R.string.alarm_channel_description)
-            // Disable notification sound because MediaPlayer plays the looping full-volume alarm.
-            setSound(null, null)
-            enableVibration(false)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            setBypassDnd(true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(NotificationManager::class.java)
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.alarm_channel_name),
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = getString(R.string.alarm_channel_description)
+                // Disable notification sound because MediaPlayer plays the looping full-volume alarm.
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setBypassDnd(true)
+            }
+            manager.createNotificationChannel(channel)
         }
-        manager.createNotificationChannel(channel)
     }
 
     companion object {

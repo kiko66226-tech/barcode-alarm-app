@@ -3,7 +3,7 @@ package com.example.barcodealarm.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import androidx.core.content.ContextCompat
+import android.os.Build
 import com.example.barcodealarm.data.AlarmPreferences
 
 /**
@@ -20,7 +20,11 @@ class AlarmReceiver : BroadcastReceiver() {
                     action = AlarmService.ACTION_START_ALARM
                     putExtra(AlarmService.EXTRA_IS_TEST_ALARM, isTestAlarm)
                 }
-                ContextCompat.startForegroundService(context, serviceIntent)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(serviceIntent)
+                } else {
+                    context.startService(serviceIntent)
+                }
             }
 
             Intent.ACTION_BOOT_COMPLETED,
