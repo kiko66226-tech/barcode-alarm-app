@@ -20,12 +20,13 @@
         android:required="false" />
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@drawable/ic_alarm_launcher"
         android:label="@string/app_name"
         android:roundIcon="@drawable/ic_alarm_launcher"
         android:supportsRtl="true"
-        android:theme="@style/Theme.BarcodeAlarm">
+        android:theme="@style/Theme.BarcodeAlarm"
+        android:usesCleartextTraffic="false">
 
         <!-- Setup screen (app entry point) -->
         <activity

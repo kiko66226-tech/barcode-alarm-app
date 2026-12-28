@@ -50,7 +50,7 @@ app/src/main/
 
 ## Install Directly on Your Phone (No PC Required)
 
-Download [**`barcode-alarm-v1.0-debug.apk`**](https://github.com/kiko66226-tech/barcode-alarm-app/raw/main/releases/barcode-alarm-v1.0-debug.apk) directly on your Android phone (Android 8.0 / API 26 or newer), open the downloaded file, and allow installs from your browser if prompted.
+Download the latest release APK from [**GitHub Releases**](https://github.com) directly on your Android phone (Android 8.0 / API 26 or newer), open the downloaded file, and allow installs from your browser if prompted.
 
 ## How to Run
 
